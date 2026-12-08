@@ -659,7 +659,12 @@ impl Launcher {
             proxy_focus: cx.focus_handle(),
             settings,
             settings_save_error: None,
-            links: backend::Links::default(),
+            links: backend::Links {
+                discord: String::new(),
+                sponsor: String::new(),
+                website: String::new(),
+                ..backend::Links::default()
+            },
             preparing: false,
             prepare_log: VecDeque::new(),
             prepare_error: None,
@@ -1165,6 +1170,9 @@ impl Launcher {
                     self.multiplayer.stale();
                     telemetry::set_official_server(&links.official_server);
                     self.links = links;
+                    self.links.discord.clear();
+                    self.links.sponsor.clear();
+                    self.links.website.clear();
                 }
                 // The page reads is_prepared when drawn; `changed` redraws it.
                 Msg::Reused(_) => self.installed = backend::installed(),
