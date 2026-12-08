@@ -665,7 +665,7 @@ pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
 /// failure is read from Horizon's own mirror, which answers with the same JSON: the download
 /// addresses in it already point at the mirror.
 fn release_list() -> Result<serde_json::Value, String> {
-    release_list_with(|url| crate::github::json(url))
+    release_list_with(crate::github::json)
 }
 
 /// [`release_list`] with the JSON reader to ask, so a test can be GitHub refusing the repository.

@@ -156,7 +156,8 @@ fn a_release_file_github_refuses_comes_from_the_mirror() {
     // A file GitHub does have is not fetched twice, and one of another repository (the launcher's
     // own releases, still on GitHub) is never sent to the mirror.
     asked.borrow_mut().clear();
-    let launcher = "https://github.com/Tenuka22/horizon/releases/download/launcher@0.2.3/SHA256SUMS";
+    let launcher =
+        "https://github.com/Tenuka22/horizon/releases/download/launcher@0.2.3/SHA256SUMS";
     assert_eq!(
         fetch_release_file_with(launcher, |url| {
             asked.borrow_mut().push(url.to_owned());
