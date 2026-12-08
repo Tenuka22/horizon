@@ -3314,6 +3314,35 @@ impl Launcher {
                 Some((_, p)) => format!("{} {:.0}%", tr("Installing"), p * 100.),
                 None => tr("No version installed yet.").to_string(),
             };
+            let latest = match &self.releases {
+                Load::Ready(r) => r
+                    .iter()
+                    .find(|r| r.asset.is_some() && !r.prerelease)
+                    .or_else(|| r.iter().find(|r| r.asset.is_some()))
+                    .cloned(),
+                _ => None,
+            };
+            let mut actions = div().flex().items_center().gap(px(12.));
+            if let (Some(release), None) = (latest, &self.installing) {
+                let label = trf("Install {version}", &[("version", &release.tag)]).to_string();
+                actions = actions.child(
+                    button("install-latest", &label, Kind::Primary, &t).on_click(cx.listener(
+                        move |this, _: &ClickEvent, _, cx| {
+                            this.pin_version(Some(release.tag.clone()));
+                            this.install(&release);
+                            cx.notify();
+                        },
+                    )),
+                );
+            }
+            actions = actions.child(
+                button("go-versions", "Choose a version", Kind::Secondary, &t).on_click(
+                    cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.go(Page::Versions);
+                        cx.notify();
+                    }),
+                ),
+            );
             return div()
                 .flex()
                 .flex_col()
@@ -3324,14 +3353,7 @@ impl Launcher {
                     "Start the game, or run a server for others to join.",
                     &t,
                 ))
-                .child(centered(&waiting, &t).child(
-                    button("go-versions", "Choose a version", Kind::Secondary, &t).on_click(
-                        cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.go(Page::Versions);
-                            cx.notify();
-                        }),
-                    ),
-                ))
+                .child(centered(&waiting, &t).child(actions))
                 .children(memory);
         };
         let prepared = backend::is_prepared(&tag);
