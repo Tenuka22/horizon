@@ -2971,6 +2971,12 @@ pub fn client_command(tag: &str) -> Command {
     if std::env::var_os("HORIZON_ELY_SKINS").is_none() {
         cmd.env("HORIZON_ELY_SKINS", horizon_addresses::ELY_SKINS);
     }
+    if std::env::var_os("HORIZON_ELY_SKIN_FILES").is_none() {
+        cmd.env(
+            "HORIZON_ELY_SKIN_FILES",
+            horizon_addresses::ELY_SKIN_FILES.join(","),
+        );
+    }
     // PipeWire remembers volume and mute per application name. The game's own name is
     // "PipeWire ALSA [horizon-client]", shared with development and test runs, where
     // muting it once left every later game silent: played from here it is "Horizon".
