@@ -582,7 +582,7 @@ const MINECRAFT_PROFILE: &str = "https://api.minecraftservices.com/minecraft/pro
 /// An Ely.by account's skin and cape from Ely.by's skin system (`HORIZON_ELY_SKINS`, set by the
 /// launcher), by the account's name: Ely.by has no `/minecraft/profile`. `None` when the skin
 /// system is unset or doesn't answer; an account with no skin gets empty textures (the default).
-fn ely_own_textures(name: &str) -> Option<crate::skins::Textures> {
+pub fn ely_textures_by_name(name: &str) -> Option<crate::skins::Textures> {
     let base = std::env::var("HORIZON_ELY_SKINS").ok()?;
     let base = base.trim().trim_end_matches('/');
     if base.is_empty() {
@@ -605,7 +605,7 @@ fn ely_own_textures(name: &str) -> Option<crate::skins::Textures> {
 /// one without the equipped cape; the client asks the profile endpoint once.
 pub fn own_textures(session: &AuthSession) -> Option<crate::skins::Textures> {
     if session.provider == Provider::Ely {
-        return ely_own_textures(&session.name);
+        return ely_textures_by_name(&session.name);
     }
     let response = agent()
         .get(MINECRAFT_PROFILE)

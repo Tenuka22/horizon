@@ -517,6 +517,12 @@ pub(super) enum ServicesKeys {
     /// `canValidateProfileKeys()` is false: none could be had.
     Missing,
 }
+/// One player's skin on Ely.by's skin system, looked up by name.
+enum ElyLookup {
+    Fetching(std::sync::mpsc::Receiver<Option<horizon_client::skins::Textures>>),
+    Done(Option<horizon_client::skins::Textures>),
+}
+
 /// The signed-in account's `/minecraft/profile` fetch after joining.
 enum OwnProfile {
     Idle,
@@ -710,6 +716,8 @@ pub(super) struct Remote {
     skin_textures: HashMap<u128, horizon_client::skins::Textures>,
     /// Active skin and cape from the services profile when the server sent none.
     own_profile: OwnProfile,
+    /// Other players' Ely.by skins, looked up by name (an Ely.by account's game only).
+    ely_lookups: HashMap<String, ElyLookup>,
     /// The skin texture each profile's players show, once its download is ready.
     skins: HashMap<u128, String>,
     skins_revision: u64,
@@ -1242,6 +1250,7 @@ impl Game<'_> {
             tab_players: HashMap::new(),
             skin_textures: HashMap::new(),
             own_profile: OwnProfile::Idle,
+            ely_lookups: HashMap::new(),
             skins: HashMap::new(),
             skins_revision: 0,
             published_skins: None,
@@ -1472,6 +1481,7 @@ impl Game<'_> {
             tab_players: HashMap::new(),
             skin_textures: HashMap::new(),
             own_profile: OwnProfile::Idle,
+            ely_lookups: HashMap::new(),
             skins: HashMap::new(),
             skins_revision: 0,
             published_skins: None,
@@ -5595,6 +5605,66 @@ impl Game<'_> {
                 }
             }
         }
+        // An Ely.by account looks up the other listed players' skins by name on Ely.by's skin system
+        // when their server sent none: offline-mode servers send no textures, and skin plugins do this
+        // same lookup by name. A lookup is one request per name, a few at a time.
+        let mut by_name: Vec<u128> = Vec::new();
+        if ely_account {
+            for l in r.ely_lookups.values_mut() {
+                let done = match l {
+                    ElyLookup::Fetching(recv) => match recv.try_recv() {
+                        Ok(t) => Some(t),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(None),
+                    },
+                    ElyLookup::Done(_) => None,
+                };
+                if let Some(t) = done {
+                    *l = ElyLookup::Done(t);
+                }
+            }
+            let names: Vec<(u128, String)> = r
+                .players
+                .iter()
+                .filter(|(u, _)| !own_ids.contains(u))
+                .map(|(u, n)| (*u, n.clone()))
+                .collect();
+            for (uuid, name) in names {
+                if entries.iter().any(|(u, t)| *u == uuid && t.skin.is_some()) {
+                    continue;
+                }
+                match r.ely_lookups.get(&name) {
+                    Some(ElyLookup::Done(Some(t))) => {
+                        entries.retain(|(u, _)| *u != uuid);
+                        entries.push((uuid, t.clone()));
+                        by_name.push(uuid);
+                    }
+                    Some(_) => {}
+                    None => {
+                        let busy = r
+                            .ely_lookups
+                            .values()
+                            .filter(|l| matches!(l, ElyLookup::Fetching(_)))
+                            .count();
+                        let valid = !name.is_empty()
+                            && name.len() <= 16
+                            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+                        if busy < 4 && valid {
+                            let (send, recv) = std::sync::mpsc::channel();
+                            let lookup = name.clone();
+                            std::thread::Builder::new()
+                                .name("Ely skin lookup".into())
+                                .spawn(move || {
+                                    let _ = send
+                                        .send(horizon_client::auth::ely_textures_by_name(&lookup));
+                                })
+                                .ok();
+                            r.ely_lookups.insert(name, ElyLookup::Fetching(recv));
+                        }
+                    }
+                }
+            }
+        }
         let mut resolved: Vec<(u128, String)> = Vec::new();
         // PlayerSkin.model of each resolved skin: the textures' `slim`.
         let mut slim = std::collections::HashSet::new();
@@ -5605,7 +5675,8 @@ impl Game<'_> {
             // may be unsigned.
             let skin = {
                 let mut downloads = self.skin_downloads.borrow_mut();
-                horizon_client::skins::lookup(&textures, !own_ids.contains(&uuid), |kind, url| {
+                let unsigned_ok = own_ids.contains(&uuid) || by_name.contains(&uuid);
+                horizon_client::skins::lookup(&textures, !unsigned_ok, |kind, url| {
                     downloads.state(kind, url)
                 })
             };
