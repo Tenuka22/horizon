@@ -246,6 +246,8 @@ struct Launcher {
     /// The install bar's previous and current fraction, so it moves rather than jumps.
     bar: (f32, f32),
     releases: Load<Vec<Release>>,
+    /// Tenuka22's Ely.by compatible builds, from [`backend::ELY_REPO`].
+    ely_releases: Load<Vec<Release>>,
     installed: Vec<String>,
     installing: Option<(String, f32)>,
     /// The versions being deleted on background threads. Each is already out of `installed`, so
@@ -604,6 +606,7 @@ impl Launcher {
             install_next: None,
             bar: (0., 0.),
             releases: Load::Loading,
+            ely_releases: Load::Loading,
             installed,
             installing: None,
             removing: Vec::new(),
@@ -1111,6 +1114,16 @@ impl Launcher {
         std::thread::spawn(move || {
             let _ = tx.send(Msg::Releases(backend::releases()));
         });
+        self.fetch_ely_releases();
+    }
+
+    /// Tenuka22's Ely.by compatible builds, listed beside Horizon's own.
+    fn fetch_ely_releases(&mut self) {
+        self.ely_releases = Load::Loading;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::ElyReleases(backend::ely_releases()));
+        });
     }
 
     fn fetch_startup_releases(&mut self) {
@@ -1122,6 +1135,7 @@ impl Launcher {
             });
             let _ = tx.send(Msg::Updates(updates.map(Box::new)));
         });
+        self.fetch_ely_releases();
     }
 
     fn fetch_links(&self) {
@@ -1165,6 +1179,7 @@ impl Launcher {
                     }
                     self.releases = r.map_or_else(Load::Failed, Load::Ready)
                 }
+                Msg::ElyReleases(r) => self.ely_releases = r.map_or_else(Load::Failed, Load::Ready),
                 Msg::Links(links) => {
                     // The official server may have moved: its list entry and its count follow.
                     self.multiplayer.stale();

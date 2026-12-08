@@ -536,6 +536,54 @@ pub fn is_game_tag(tag: &str) -> bool {
         .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
 }
 
+/// Where Tenuka22's Ely.by compatible game builds are published (the fork's own releases, signed
+/// with the fork's key in `release-keys.txt`).
+pub const ELY_REPO: &str = "Tenuka22/horizon";
+
+/// An Ely.by compatible build's tag: `ely-<date>-<commit>`. It installs as the same version name.
+pub const ELY_TAG_PREFIX: &str = "ely-";
+
+/// Whether `tag` is one of the Ely.by compatible builds.
+pub fn is_ely_tag(tag: &str) -> bool {
+    tag.strip_prefix(ELY_TAG_PREFIX)
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// The Ely.by compatible builds published in [`ELY_REPO`], newest first.
+pub fn ely_releases() -> Result<Vec<Release>, String> {
+    let list = crate::github::json(&format!(
+        "https://api.github.com/repos/{ELY_REPO}/releases?per_page=30"
+    ))?;
+    Ok(ely_releases_in(&list))
+}
+
+/// The Ely.by compatible builds in a release list, for this platform's game asset.
+pub(crate) fn ely_releases_in(list: &serde_json::Value) -> Vec<Release> {
+    let settings = Settings::load();
+    let assets = game_assets_for(
+        std::env::consts::OS,
+        native_windows_architecture(),
+        std::env::consts::ARCH,
+        settings.game_architecture,
+    );
+    let (asset, fallback) = assets.map_or((ASSET, GAME_FALLBACK), |(asset, fallback)| {
+        (Some(asset), fallback)
+    });
+    let mut out = parse_releases(list, asset, is_ely_tag);
+    if fallback.is_some() {
+        for (r, other) in out
+            .iter_mut()
+            .zip(parse_releases(list, fallback, is_ely_tag))
+        {
+            if r.asset.is_none() && r.tag == other.tag {
+                r.asset = other.asset;
+            }
+        }
+    }
+    out.sort_by(|a, b| (&b.date, &b.time).cmp(&(&a.date, &a.time)));
+    out
+}
+
 /// The launcher version in a `launcher@X.Y.Z` (or `launcher-vX.Y.Z`) tag, or None for any other tag.
 pub fn launcher_version(tag: &str) -> Option<&str> {
     tag.strip_prefix(LAUNCHER_TAG_PREFIX)
@@ -1273,6 +1321,7 @@ pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> 
                 fetch_release_file,
             )?
         }
+        None if is_ely_tag(tag) => signed_digest(ELY_REPO, tag, asset)?,
         None if is_game_tag(tag) => signed_digest(REPO, tag, asset)?,
         None => return Err(format!("{tag} is not a Horizon release.")),
     };
@@ -4256,6 +4305,7 @@ pub enum Job {
 
 pub enum Msg {
     Releases(Result<Vec<Release>, String>),
+    ElyReleases(Result<Vec<Release>, String>),
     Links(Links),
     Progress(String, f32),
     Installed(String, Result<(), String>),

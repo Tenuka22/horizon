@@ -5546,6 +5546,9 @@ impl Game<'_> {
     pub(super) fn update_remote_skins(&mut self) {
         let local = self.remote.as_ref().map(|r| r.profile);
         self.poll_own_profile();
+        let ely_account = self
+            .auth()
+            .is_some_and(|a| a.provider == horizon_client::auth::Provider::Ely);
         let Some(r) = self.remote.as_mut() else {
             return;
         };
@@ -5562,20 +5565,34 @@ impl Game<'_> {
         // Minecraft.profileFuture: the signed-in account's active skin and cape
         // from `/minecraft/profile` when the server sent none (single player) or
         // only a skin without the equipped cape.
+        let mut own_ids = vec![local];
+        own_ids.extend(
+            r.players
+                .iter()
+                .filter(|(u, n)| **u != local && **n == r.profile_name)
+                .map(|(u, _)| *u),
+        );
         if let Some(own) = own {
-            if let Some((_, t)) = entries.iter_mut().find(|(u, _)| *u == local) {
-                if t.skin.is_none() {
-                    t.skin = own.skin.clone();
-                    if own.skin.is_some() {
-                        t.slim = own.slim;
+            // An Ely.by account's own skin wins over what an offline-mode server (or the proxy in
+            // front of it) sends for the player: such servers don't know the account's skin, and
+            // the player would see a default one. The server's entry for the player is found by
+            // the UUID the login gave and by the player's name in the tab list.
+            let ely = ely_account;
+            let ids = own_ids.clone();
+            for id in ids {
+                if let Some((_, t)) = entries.iter_mut().find(|(u, _)| *u == id) {
+                    if t.skin.is_none() || (ely && own.skin.is_some()) {
+                        t.skin = own.skin.clone();
+                        if own.skin.is_some() {
+                            t.slim = own.slim;
+                        }
                     }
+                    if t.cape.is_none() || (ely && own.cape.is_some()) {
+                        t.cape = own.cape.clone();
+                    }
+                } else if own.skin.is_some() || own.cape.is_some() {
+                    entries.push((id, own.clone()));
                 }
-                if t.cape.is_none() {
-                    t.cape = own.cape.clone();
-                }
-            } else if own.skin.is_some() || own.cape.is_some() {
-                entries.retain(|(u, _)| *u != local);
-                entries.push((local, own));
             }
         }
         let mut resolved: Vec<(u128, String)> = Vec::new();
@@ -5588,7 +5605,7 @@ impl Game<'_> {
             // may be unsigned.
             let skin = {
                 let mut downloads = self.skin_downloads.borrow_mut();
-                horizon_client::skins::lookup(&textures, uuid != local, |kind, url| {
+                horizon_client::skins::lookup(&textures, !own_ids.contains(&uuid), |kind, url| {
                     downloads.state(kind, url)
                 })
             };

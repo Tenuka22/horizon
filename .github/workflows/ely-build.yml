@@ -1,0 +1,163 @@
+name: ely build
+# Tenuka22's Ely.by compatible game builds, listed in the launcher beside Horizon's own builds (Versions page,
+# "Ely.by compatible builds"). The game is this repository's: it signs in with Ely.by accounts, shows their name and
+# skin online and accepts Ely.by's skin files. Windows x64 only for now (Linux and macOS are on hold).
+#
+# It builds the official game (horizon-official, the program players know as horizon-client), packages it as
+# horizon-windows-x64.zip, signs the checksums with this repository's key (the `release` environment's
+# RELEASE_SIGNING_KEY, whose public half is in crates/horizon-release-sign/release-keys.txt) and publishes the
+# pre-release ely-<date>-<commit>. The launcher installs it from there (backend::ely_releases) and checks the
+# signature as it does for every game build.
+#
+# The compiled exporter classes (Horizon's own, no Mojang files) can't be built here: they come from the release
+# `ely-assets` (exporters.zip).
+#   gh workflow run "ely build"                  # now
+#   gh workflow run "ely build" -f dry_run=true  # build and sign with a throwaway key, publish nothing
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and sign with a throwaway key, publish nothing
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'xtask/**'
+      - 'tools/ci/fetch_dxc.py'
+      - '.github/workflows/ely-build.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ely-build
+  cancel-in-progress: true
+env:
+  HORIZON_TELEMETRY_URL: "off"
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.id.outputs.tag }}
+      date: ${{ steps.id.outputs.date }}
+      short: ${{ steps.id.outputs.short }}
+      dry_run: ${{ steps.id.outputs.dry_run }}
+    steps:
+      - id: id
+        run: |
+          date=$(date -u +%Y-%m-%d)
+          short=${GITHUB_SHA:0:7}
+          echo "date=$date" >> "$GITHUB_OUTPUT"
+          echo "short=$short" >> "$GITHUB_OUTPUT"
+          echo "tag=ely-$date-$short" >> "$GITHUB_OUTPUT"
+          echo "dry_run=${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: decide
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+      HORIZON_VERSION: ely-${{ needs.decide.outputs.date }}
+      HORIZON_NIGHTLY: ${{ needs.decide.outputs.date }} ${{ needs.decide.outputs.short }}
+      BIN: target/release
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 2026-11
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ely-windows
+      - name: Build the official game, horizon-ctl, horizon-prepare and horizon-server
+        run: cargo build --release --locked -p horizon-official --bin horizon-official -p horizon-client-lib --bin horizon-ctl -p horizon-prepare --bin horizon-prepare -p horizon-server --bin horizon-server
+      - name: The official game is the game players get, under its name
+        run: cp -f "$BIN/horizon-official.exe" "$BIN/horizon-client.exe"
+      - name: Verify Windows executable architecture
+        run: |
+          python tools/check_pe_arch.py x64 "$BIN/horizon-client.exe" "$BIN/horizon-ctl.exe" \
+            "$BIN/horizon-prepare.exe" "$BIN/horizon-server.exe"
+      - name: The compiled exporters (release ely-assets)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download ely-assets --pattern exporters.zip --dir .
+          7z x exporters.zip -y > /dev/null
+          test -f exporters/manifest.json
+      - name: Package
+        run: |
+          set -euo pipefail
+          cargo run --locked -p xtask -- package "$BIN/horizon-client.exe" dist/horizon-windows-x64
+          python tools/ci/fetch_dxc.py dist/horizon-windows-x64
+          cd dist
+          7z a -tzip horizon-windows-x64.zip horizon-windows-x64 > /dev/null
+          ls -l horizon-windows-x64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: horizon-windows-x64.zip
+          path: dist/horizon-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    needs: [decide, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The only job with the signing key; it runs nothing from the repository but tools/ci/sign_release.sh.
+    environment: ${{ needs.decide.outputs.dry_run != 'true' && 'release' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools/ci/sign_release.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          name: horizon-windows-x64.zip
+      - name: Sign the checksums (SHA256SUMS, SHA256SUMS.sig)
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_SIGNING_KEY_NEXT: ${{ secrets.RELEASE_SIGNING_KEY_NEXT }}
+          EPHEMERAL: ${{ needs.decide.outputs.dry_run == 'true' && 'yes' || '' }}
+          TAG: ${{ needs.decide.outputs.tag }}
+        run: bash tools/ci/sign_release.sh "$TAG" dist/horizon-windows-x64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signature
+          path: dist/SHA256SUMS*
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    needs: [decide, build, sign]
+    if: needs.decide.outputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish ${{ needs.decide.outputs.tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.decide.outputs.tag }}
+          DATE: ${{ needs.decide.outputs.date }}
+          SHORT: ${{ needs.decide.outputs.short }}
+        run: |
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Ely.by build $DATE · $SHORT" \
+            --notes "Ely.by compatible game build (Windows x64): Ely.by accounts' name and skin online. Installed from the launcher's Versions page." \
+            dist/horizon-windows-x64.zip dist/SHA256SUMS dist/SHA256SUMS.sig

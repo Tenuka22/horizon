@@ -1222,5 +1222,10 @@
   "Online servers need an Ely.by account.": "Online servers need an Ely.by account.",
   "Play online with your Ely.by account": "Play online with your Ely.by account",
   "Horizon's cosmetics service doesn't accept Ely.by accounts yet.": "Horizon's cosmetics service doesn't accept Ely.by accounts yet.",
-  "Not prepared. Horizon needs the files of Minecraft {version}: Play downloads them from Mojang.": "Not prepared. Horizon needs the files of Minecraft {version}: Play downloads them from Mojang."
+  "Not prepared. Horizon needs the files of Minecraft {version}: Play downloads them from Mojang.": "Not prepared. Horizon needs the files of Minecraft {version}: Play downloads them from Mojang.",
+  "Horizon's own builds": "Horizon's own builds",
+  "Built by the Horizon team, with every upstream fix. They sign in with Microsoft accounts only, so an Ely.by account keeps its name but not its skin online.": "Built by the Horizon team, with every upstream fix. They sign in with Microsoft accounts only, so an Ely.by account keeps its name but not its skin online.",
+  "Ely.by compatible builds": "Ely.by compatible builds",
+  "Built by Tenuka22 for Ely.by accounts: your name and skin show online, and Ely.by servers accept you. Updated separately from Horizon's own builds.": "Built by Tenuka22 for Ely.by accounts: your name and skin show online, and Ely.by servers accept you. Updated separately from Horizon's own builds.",
+  "No Ely.by builds have been published yet.": "No Ely.by builds have been published yet."
 }

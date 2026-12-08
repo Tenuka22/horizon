@@ -206,22 +206,29 @@ impl Launcher {
                 on_disk,
                 cx,
             ));
+        let ely = self.glass_ely_builds(on_disk, cx);
+        page = page.child(self.glass_channel_heading(
+            "Horizon's own builds",
+            "Built by the Horizon team, with every upstream fix. They sign in with Microsoft \
+             accounts only, so an Ely.by account keeps its name but not its skin online.",
+        ));
         let releases = match &self.releases {
-            Load::Loading => return page.child(centered(tr("Loading releases…"), &t)),
+            Load::Loading => return page.child(centered(tr("Loading releases…"), &t)).child(ely),
             Load::Failed(e) => {
-                return page.child(
-                    centered(&trf("Couldn't load releases. {error}", &[("error", e)]), &t).child(
-                        button("retry", "Try again", Kind::Secondary, &t).on_click(cx.listener(
-                            |this, _: &ClickEvent, _, cx| {
-                                this.fetch_releases();
-                                cx.notify();
-                            },
-                        )),
-                    ),
-                )
+                return page
+                    .child(
+                        centered(&trf("Couldn't load releases. {error}", &[("error", e)]), &t)
+                            .child(button("retry", "Try again", Kind::Secondary, &t).on_click(
+                                cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    this.fetch_releases();
+                                    cx.notify();
+                                }),
+                            )),
+                    )
+                    .child(ely)
             }
             Load::Ready(r) if r.is_empty() => {
-                return page.child(centered(tr("No releases yet."), &t));
+                return page.child(centered(tr("No releases yet."), &t)).child(ely);
             }
             Load::Ready(r) => r,
         };
@@ -275,7 +282,75 @@ impl Launcher {
                 }
             },
         );
-        page.child(list)
+        page.child(list).child(ely)
+    }
+
+    /// A build channel's heading and what it is for.
+    fn glass_channel_heading(&self, title: &str, about: &str) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .mb(px(12.))
+            .child(ui::text(18., FontWeight::SEMIBOLD, ink::FULL).child(tr(title).to_string()))
+            .child(ui::text(14., FontWeight::NORMAL, ink::BODY).child(tr(about).to_string()))
+    }
+
+    /// Tenuka22's Ely.by compatible builds, under Horizon's own: the same cards, installed and
+    /// removed the same way, from [`backend::ELY_REPO`].
+    fn glass_ely_builds(
+        &self,
+        on_disk: &dyn Fn(&String) -> Option<u64>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let t = self.theme;
+        let mut section = div()
+            .flex()
+            .flex_col()
+            .mt(px(32.))
+            .child(self.glass_channel_heading(
+                "Ely.by compatible builds",
+                "Built by Tenuka22 for Ely.by accounts: your name and skin show online, and \
+             Ely.by servers accept you. Updated separately from Horizon's own builds.",
+            ));
+        match &self.ely_releases {
+            Load::Loading => {
+                section = section.child(centered(tr("Loading releases…"), &t));
+            }
+            Load::Failed(e) => {
+                section = section.child(centered(
+                    &trf("Couldn't load releases. {error}", &[("error", e)]),
+                    &t,
+                ));
+            }
+            Load::Ready(r) if r.is_empty() => {
+                section = section.child(centered(
+                    tr("No Ely.by builds have been published yet."),
+                    &t,
+                ));
+            }
+            Load::Ready(r) => {
+                for (i, release) in r.iter().take(10).enumerate() {
+                    let title = if release.name.is_empty() {
+                        release.tag.clone()
+                    } else {
+                        release.name.clone()
+                    };
+                    let mut line = published(&release.date, &release.time);
+                    let right = self.glass_release_action(release, cx);
+                    let card = self.glass_version_card(
+                        &release.tag,
+                        title,
+                        &mut line,
+                        i == 0,
+                        on_disk,
+                        right,
+                    );
+                    section = section.child(div().mb(px(10.)).child(card));
+                }
+            }
+        }
+        section
     }
 
     /// One version's card: its name (Latest on the first, In use on the one in use), `line`
