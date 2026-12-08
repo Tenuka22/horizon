@@ -128,11 +128,16 @@ const SKIN_URL_FOR: std::time::Duration = std::time::Duration::from_secs(24 * 36
 fn ely_skin(name: &str, cache: &Path, fetch: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<String> {
     let key: String = name.bytes().map(|b| format!("{b:02x}")).collect();
     let file = cache.join(format!("ely-{key}.skin-url"));
-    let fresh = std::fs::metadata(&file)
-        .and_then(|m| m.modified())
-        .ok()
+    // A player with no skin is asked again soon: one added on ely.by shows within minutes.
+    let meta = std::fs::metadata(&file).ok();
+    let ttl = match meta.as_ref().map(std::fs::Metadata::len) {
+        Some(0) => std::time::Duration::from_secs(300),
+        _ => SKIN_URL_FOR,
+    };
+    let fresh = meta
+        .and_then(|m| m.modified().ok())
         .and_then(|t| t.elapsed().ok())
-        .is_some_and(|age| age < SKIN_URL_FOR);
+        .is_some_and(|age| age < ttl);
     if fresh {
         if let Ok(url) = std::fs::read_to_string(&file) {
             return (!url.is_empty()).then_some(url);

@@ -1269,6 +1269,7 @@ impl Launcher {
                         };
                         self.signed_in = Some(true);
                         if let Some(file) = file {
+                            backend::adapt_session_for_game(cmd.get_program().as_ref(), &file);
                             cmd.arg("--session-file").arg(file);
                         }
                         cmd.envs(env);

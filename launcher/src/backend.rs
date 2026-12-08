@@ -3247,6 +3247,7 @@ pub fn client_as(tag: &str, who: Option<&str>) -> Result<Command, String> {
     crate::browser::horizon::before_play(&game_home());
     let mut cmd = client_command(tag);
     if let Some(file) = session.file {
+        adapt_session_for_game(cmd.get_program().as_ref(), &file);
         cmd.arg("--session-file").arg(file);
     }
     cmd.envs(session.env);
@@ -4687,6 +4688,48 @@ mod release_loading_tests;
 #[cfg(test)]
 #[path = "backend/java_tests.rs"]
 mod java_tests;
+
+/// Whether a game program knows Ely.by sessions (`user_type` elyby): builds from before that
+/// read only `msa`, and refuse an Ely.by session, so the game started with a generated
+/// `Player#####` name instead of the account's.
+fn game_knows_ely(program: &Path) -> bool {
+    const NEEDLE: &[u8] = b"elyby";
+    let Ok(mut file) = fs::File::open(program) else {
+        return true;
+    };
+    let mut buf = vec![0u8; 1 << 20];
+    let mut keep = 0;
+    loop {
+        let Ok(n) = file.read(&mut buf[keep..]) else {
+            return true;
+        };
+        if n == 0 {
+            return false;
+        }
+        let len = keep + n;
+        if buf[..len].windows(NEEDLE.len()).any(|w| w == NEEDLE) {
+            return true;
+        }
+        keep = (NEEDLE.len() - 1).min(len);
+        buf.copy_within(len - keep..len, 0);
+    }
+}
+
+/// A game too old to know Ely.by sessions gets the account's session as an `msa` one: it then
+/// plays under the account's name and uuid (offline-mode servers), though it can't verify it.
+pub fn adapt_session_for_game(program: &Path, session_file: &Path) {
+    if game_knows_ely(program) {
+        return;
+    }
+    let Ok(text) = fs::read_to_string(session_file) else {
+        return;
+    };
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return;
+    };
+    value["user_type"] = "msa".into();
+    let _ = fs::write(session_file, value.to_string());
+}
 
 #[cfg(test)]
 mod tests {
