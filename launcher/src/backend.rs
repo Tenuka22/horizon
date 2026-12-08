@@ -2967,6 +2967,10 @@ pub fn client_command(tag: &str) -> Command {
     if std::env::var_os("HORIZON_ELY_AUTH").is_none() {
         cmd.env("HORIZON_ELY_AUTH", horizon_addresses::ELY_AUTH);
     }
+    // Ely.by's skin system: the game fetches an Ely.by account's own skin and cape from it.
+    if std::env::var_os("HORIZON_ELY_SKINS").is_none() {
+        cmd.env("HORIZON_ELY_SKINS", horizon_addresses::ELY_SKINS);
+    }
     // PipeWire remembers volume and mute per application name. The game's own name is
     // "PipeWire ALSA [horizon-client]", shared with development and test runs, where
     // muting it once left every later game silent: played from here it is "Horizon".

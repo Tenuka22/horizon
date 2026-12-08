@@ -41,12 +41,46 @@ pub const TEXTURE_URIS: [&str; 2] = [
 pub fn texture_uris() -> &'static [String] {
     static URIS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     URIS.get_or_init(|| {
-        crate::auth::discovery_overridden()
+        let mut uris = crate::auth::discovery_overridden()
             .then(|| crate::auth::discovery().ok())
             .flatten()
             .and_then(|doc| discovery_texture_uris(&doc))
-            .unwrap_or_else(|| TEXTURE_URIS.map(str::to_owned).to_vec())
+            .unwrap_or_else(|| TEXTURE_URIS.map(str::to_owned).to_vec());
+        // Played from the launcher with an Ely.by session, Ely.by's skin files are valid too.
+        if crate::auth::ely_base().is_some() {
+            uris.extend(ELY_TEXTURE_URIS.map(str::to_owned));
+        }
+        uris
     })
+}
+
+/// Where Ely.by keeps skin and cape files (its skin system answers with `http://` URLs).
+const ELY_TEXTURE_URIS: [&str; 2] = [
+    "https://ely.by/storage/skins/{textureId}",
+    "http://ely.by/storage/skins/{textureId}",
+];
+
+/// The textures document of Ely.by's skin system (`{"SKIN": {"url", "metadata"}, "CAPE": {"url"}}`),
+/// keeping only URLs on Ely.by's skin storage.
+pub fn ely_textures(doc: &serde_json::Value) -> Textures {
+    let allowed = |url: &str| {
+        ELY_TEXTURE_URIS
+            .iter()
+            .any(|u| url.starts_with(&u.replace("{textureId}", "")))
+    };
+    let url = |key: &str| {
+        doc.pointer(&format!("/{key}/url"))
+            .and_then(|u| u.as_str())
+            .filter(|u| allowed(u))
+            .map(str::to_owned)
+    };
+    Textures {
+        skin: url("SKIN"),
+        slim: doc.pointer("/SKIN/metadata/model").and_then(|m| m.as_str()) == Some("slim"),
+        cape: url("CAPE"),
+        elytra: None,
+        signed: false,
+    }
 }
 
 /// The `profiles` / `getTexture` endpoint's `validUris` in a discovery

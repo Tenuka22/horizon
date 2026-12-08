@@ -1582,6 +1582,9 @@ pub struct Launch {
     /// A renewed sign-in the keychain refused to keep: it plays now, and may have to sign in
     /// again next time.
     pub unsaved: Option<String>,
+    /// The selected account's name: a game that starts without its session still plays under it,
+    /// not under a generated `Player12345`.
+    pub name: Option<String>,
 }
 
 /// The last [`Launch::unsaved`], for the window or the terminal to show once.
@@ -1636,7 +1639,10 @@ pub fn launch(
         Ok(_) => check(ep, &account, secrets),
         Err(e) => Check::NoAnswer(e.clone(), secrets),
     };
-    let mut pass = Launch::default();
+    let mut pass = Launch {
+        name: Some(account.name.clone()),
+        ..Launch::default()
+    };
     let secrets = match checked {
         Check::Ready(renewed, secrets) => {
             accounts.update(renewed.clone());
@@ -1903,7 +1909,11 @@ fn launch_as(
 }
 
 /// The game's session files for a launch that passed the gate.
-fn session_file(game_home: &Path, pass: Launch, env: Vec<(&'static str, String)>) -> GameSession {
+fn session_file(
+    game_home: &Path,
+    pass: Launch,
+    env: Vec<(&'static str, String)>,
+) -> GameSession {
     let mut out = GameSession {
         env,
         offline: pass.offline,
@@ -1913,6 +1923,13 @@ fn session_file(game_home: &Path, pass: Launch, env: Vec<(&'static str, String)>
         match write_launch_session_file(&game_home.join("sessions"), &account, &secrets) {
             Ok(file) => out.file = Some(file),
             Err(e) => out.offline = Some(e),
+        }
+    }
+    // No session reaches the game (Ely.by didn't answer, or the sign-in ran out): it still plays
+    // as the account's name, which the game reads as `HORIZON_PLAYER_NAME`.
+    if out.file.is_none() {
+        if let Some(name) = pass.name {
+            out.env.push(("HORIZON_PLAYER_NAME", name));
         }
     }
     out

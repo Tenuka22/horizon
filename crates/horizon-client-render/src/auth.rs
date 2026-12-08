@@ -579,12 +579,33 @@ pub fn chat_keys_for(uuid: u128) -> Option<Arc<ChatKeyPair>> {
 
 const MINECRAFT_PROFILE: &str = "https://api.minecraftservices.com/minecraft/profile";
 
+/// An Ely.by account's skin and cape from Ely.by's skin system (`HORIZON_ELY_SKINS`, set by the
+/// launcher), by the account's name: Ely.by has no `/minecraft/profile`. `None` when the skin
+/// system is unset or doesn't answer; an account with no skin gets empty textures (the default).
+fn ely_own_textures(name: &str) -> Option<crate::skins::Textures> {
+    let base = std::env::var("HORIZON_ELY_SKINS").ok()?;
+    let base = base.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return None;
+    }
+    let response = agent()
+        .get(&format!("{base}/textures/{}", url_encode(name)))
+        .call()
+        .ok()?;
+    if response.status() == 204 {
+        return Some(crate::skins::Textures::default());
+    }
+    let body = response.into_string().ok()?;
+    let value: serde_json::Value = serde_json::from_str(&body).ok()?;
+    Some(crate::skins::ely_textures(&value))
+}
+
 /// The signed-in account's active skin and cape from `GET /minecraft/profile`.
 /// Single-player and integrated servers often send no `textures` property, or
 /// one without the equipped cape; the client asks the profile endpoint once.
 pub fn own_textures(session: &AuthSession) -> Option<crate::skins::Textures> {
     if session.provider == Provider::Ely {
-        return None;
+        return ely_own_textures(&session.name);
     }
     let response = agent()
         .get(MINECRAFT_PROFILE)
