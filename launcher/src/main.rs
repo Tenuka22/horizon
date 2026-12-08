@@ -3332,7 +3332,7 @@ impl Launcher {
             };
             let mut actions = div().flex().items_center().gap(px(12.));
             if let (Some(release), None) = (latest, &self.installing) {
-                let label = trf("Install {version}", &[("version", &release.tag)]).to_string();
+                let label = trf("Install {name}", &[("name", &release.tag)]).to_string();
                 actions = actions.child(
                     button("install-latest", &label, Kind::Primary, &t).on_click(cx.listener(
                         move |this, _: &ClickEvent, _, cx| {
