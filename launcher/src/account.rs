@@ -1909,11 +1909,7 @@ fn launch_as(
 }
 
 /// The game's session files for a launch that passed the gate.
-fn session_file(
-    game_home: &Path,
-    pass: Launch,
-    env: Vec<(&'static str, String)>,
-) -> GameSession {
+fn session_file(game_home: &Path, pass: Launch, env: Vec<(&'static str, String)>) -> GameSession {
     let mut out = GameSession {
         env,
         offline: pass.offline,

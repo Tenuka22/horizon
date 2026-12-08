@@ -47,24 +47,29 @@ pub fn texture_uris() -> &'static [String] {
             .and_then(|doc| discovery_texture_uris(&doc))
             .unwrap_or_else(|| TEXTURE_URIS.map(str::to_owned).to_vec());
         // Played from the launcher with an Ely.by session, Ely.by's skin files are valid too.
-        if crate::auth::ely_base().is_some() {
-            uris.extend(ELY_TEXTURE_URIS.map(str::to_owned));
-        }
+        uris.extend(ely_texture_uris());
         uris
     })
 }
 
-/// Where Ely.by keeps skin and cape files (its skin system answers with `http://` URLs).
-const ELY_TEXTURE_URIS: [&str; 2] = [
-    "https://ely.by/storage/skins/{textureId}",
-    "http://ely.by/storage/skins/{textureId}",
-];
+/// Where Ely.by keeps skin and cape files: the prefixes in `HORIZON_ELY_SKIN_FILES` (comma
+/// separated; the launcher sets them), each as a `{textureId}` URI. None outside Ely.by play.
+fn ely_texture_uris() -> Vec<String> {
+    std::env::var("HORIZON_ELY_SKIN_FILES")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|p| format!("{p}{{textureId}}"))
+        .collect()
+}
 
 /// The textures document of Ely.by's skin system (`{"SKIN": {"url", "metadata"}, "CAPE": {"url"}}`),
 /// keeping only URLs on Ely.by's skin storage.
 pub fn ely_textures(doc: &serde_json::Value) -> Textures {
+    let files = ely_texture_uris();
     let allowed = |url: &str| {
-        ELY_TEXTURE_URIS
+        files
             .iter()
             .any(|u| url.starts_with(&u.replace("{textureId}", "")))
     };
