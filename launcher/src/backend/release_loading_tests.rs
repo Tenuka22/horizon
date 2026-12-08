@@ -97,6 +97,77 @@ fn errors_reach_releases_and_updates_without_fallback() {
     }
 }
 
+/// GitHub stopped serving the game's repository: its releases API answers 404 for it. The list is
+/// then Horizon's own mirror, which answers with the same JSON; a repository GitHub does serve is
+/// read from GitHub alone.
+#[test]
+fn a_repository_github_refuses_is_read_from_horizon_s_mirror() {
+    let asked = RefCell::new(Vec::new());
+    let mirror = serde_json::json!([{
+        "tag_name": "nightly", "name": "Nightly 2026-11-22 · f1bb66f", "prerelease": true
+    }]);
+    let list = release_list_with(|url| {
+        asked.borrow_mut().push(url.to_owned());
+        if url.starts_with("https://api.github.com/") {
+            Err(format!("{url} answered 404"))
+        } else {
+            Ok(mirror.clone())
+        }
+    })
+    .unwrap();
+    assert_eq!(list, mirror);
+    assert_eq!(
+        *asked.borrow(),
+        [
+            format!("https://api.github.com/repos/{REPO}/releases?per_page=100"),
+            format!("{}/releases.json", horizon_addresses::RELEASES_MIRROR),
+        ]
+    );
+    // GitHub failing and the mirror failing both say so, in that order.
+    let both = release_list_with(|url| Err(format!("{url} answered 404"))).unwrap_err();
+    assert!(both.contains("api.github.com"), "{both}");
+    assert!(both.contains(horizon_addresses::RELEASES_MIRROR), "{both}");
+    // A list GitHub answers is used as it is: no second request.
+    asked.borrow_mut().clear();
+    release_list_with(|url| {
+        asked.borrow_mut().push(url.to_owned());
+        Ok(serde_json::json!([]))
+    })
+    .unwrap();
+    assert_eq!(asked.borrow().len(), 1);
+}
+
+/// The signed checksums a release installs by come from Horizon's mirror when GitHub's fixed
+/// address for them answers 404, at the same path under the mirror's root.
+#[test]
+fn a_release_file_github_refuses_comes_from_the_mirror() {
+    let github = format!("https://github.com/{REPO}/releases/download/nightly/SHA256SUMS");
+    let mirror = format!("{}/nightly/SHA256SUMS", horizon_addresses::RELEASES_MIRROR);
+    let asked = RefCell::new(Vec::new());
+    let download = |url: &str| -> Result<Option<Vec<u8>>, String> {
+        asked.borrow_mut().push(url.to_owned());
+        Ok((url == mirror).then(|| b"sums".to_vec()))
+    };
+    assert_eq!(
+        fetch_release_file_with(&github, download).unwrap(),
+        Some(b"sums".to_vec())
+    );
+    assert_eq!(*asked.borrow(), [github.clone(), mirror.clone()]);
+    // A file GitHub does have is not fetched twice, and one of another repository (the launcher's
+    // own releases, still on GitHub) is never sent to the mirror.
+    asked.borrow_mut().clear();
+    let launcher = "https://github.com/Tenuka22/horizon/releases/download/launcher@0.2.3/SHA256SUMS";
+    assert_eq!(
+        fetch_release_file_with(launcher, |url| {
+            asked.borrow_mut().push(url.to_owned());
+            Ok(Some(b"sums".to_vec()))
+        })
+        .unwrap(),
+        Some(b"sums".to_vec())
+    );
+    assert_eq!(*asked.borrow(), [launcher.to_owned()]);
+}
+
 #[test]
 fn publish_games_before_older_launcher_fallback() {
     let events = RefCell::new(Vec::new());

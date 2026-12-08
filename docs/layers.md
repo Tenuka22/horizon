@@ -628,6 +628,7 @@ Horizon's own and third-party addresses (Horizon layer):
 | `cosmetics.playhorizon.dev` | cosmetics, emotes, presence | `horizon-addresses` (#12993) |
 | `playhorizon.dev/perf`, `playhorizon.dev/api/perf/captures` | the performance viewer Open shows a saved capture in, and the upload behind Share (`HORIZON_PERF_VIEWER`, `HORIZON_PERF_CAPTURES` override them) | `horizon-addresses`, used by `horizon-perf-share` |
 | `telemetry.playhorizon.dev` | opt-in telemetry, the "I'm playing" ping, benchmark uploads | `horizon-addresses` (#12993) |
+| `dl.playhorizon.dev` | the game's releases — its list (`releases.json`) and every release's files — when GitHub doesn't serve `horizon-rust/horizon` (its API and its downloads answer 404) | `horizon-addresses` (`RELEASES_MIRROR`), `launcher/src/backend.rs` |
 | `stun.cloudflare.com`, `stun.l.google.com` | Play with Friends NAT discovery | `horizon-addresses` (#12993) |
 | `authserver.ely.by` | Ely.by accounts: sign-in, session join, `hasJoined` ([Ely.by accounts](elyby-account.md)) | `horizon-addresses` (`ELY_AUTH`) |
 | `skinsystem.ely.by`, `ely.by` | Ely.by skins and capes: the launcher's heads and the account's profile (`/textures/<name>`, then the skin file) ([Ely.by accounts](elyby-account.md)) | `horizon-addresses` (`ELY_SKINS`) |

@@ -27,6 +27,12 @@ pub const OFFICIAL_SERVER_STATUS: &str = "play.playhorizon.dev:24454";
 /// files sends the player there.
 pub const WEBSITE: &str = "https://playhorizon.dev";
 
+/// Horizon's own releases mirror: the release list as GitHub's JSON (`releases.json`) and every
+/// release's files under its tag (`<mirror>/<tag>/<file>`). The launcher reads the game's releases
+/// here when GitHub doesn't serve the repository — its API and its download addresses answer 404
+/// for it — and falls back to it for a file GitHub doesn't have.
+pub const RELEASES_MIRROR: &str = "https://dl.playhorizon.dev";
+
 /// The cosmetics service: cosmetics, emotes, "Show me as a Horizon player"
 /// (`HORIZON_COSMETICS_API` overrides it).
 pub const COSMETICS_API: &str = "https://cosmetics.playhorizon.dev";

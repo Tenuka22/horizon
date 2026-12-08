@@ -660,10 +660,27 @@ pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
 
 /// Every published release of the repository, both kinds, as GitHub's JSON (kept on disk with its
 /// ETag, and read through Kira's mirror past GitHub's rate limit: [`crate::github`]).
+///
+/// GitHub stopped serving this repository (its API answers 404 for it, its downloads too), so a
+/// failure is read from Horizon's own mirror, which answers with the same JSON: the download
+/// addresses in it already point at the mirror.
 fn release_list() -> Result<serde_json::Value, String> {
-    crate::github::json(&format!(
-        "https://api.github.com/repos/{REPO}/releases?per_page=100"
-    ))
+    release_list_with(|url| crate::github::json(url))
+}
+
+/// [`release_list`] with the JSON reader to ask, so a test can be GitHub refusing the repository.
+fn release_list_with(
+    json: impl Fn(&str) -> Result<serde_json::Value, String>,
+) -> Result<serde_json::Value, String> {
+    let url = format!("https://api.github.com/repos/{REPO}/releases?per_page=100");
+    match json(&url) {
+        Ok(list) => Ok(list),
+        Err(why) => json(&format!(
+            "{}/releases.json",
+            horizon_addresses::RELEASES_MIRROR
+        ))
+        .map_err(|mirror| format!("{why}; {mirror}")),
+    }
 }
 
 /// The releases in `list` whose tag passes `keep`, newest first, with the asset named `asset`.
@@ -1097,6 +1114,30 @@ pub(crate) fn fetch_small(url: &str) -> Result<Option<Vec<u8>>, String> {
     Ok(Some(body))
 }
 
+/// A release file whole (its checksums or their signature): from GitHub, and from Horizon's own
+/// mirror when GitHub doesn't serve the repository (its 404 means "GitHub doesn't have it", so the
+/// mirror is asked the same address under its own root). A file neither has is None.
+fn fetch_release_file(url: &str) -> Result<Option<Vec<u8>>, String> {
+    fetch_release_file_with(url, fetch_small)
+}
+
+/// [`fetch_release_file`] with the downloader to use, so a test can be GitHub answering 404.
+fn fetch_release_file_with(
+    url: &str,
+    small: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+) -> Result<Option<Vec<u8>>, String> {
+    let prefix = format!("https://github.com/{REPO}/releases/download/");
+    let mirror = match url.strip_prefix(&prefix) {
+        Some(rest) => format!("{}/{rest}", horizon_addresses::RELEASES_MIRROR),
+        None => return small(url),
+    };
+    match small(url) {
+        Ok(Some(bytes)) => Ok(Some(bytes)),
+        Ok(None) => small(&mirror),
+        Err(why) => small(&mirror).map_err(|mirror| format!("{why}; {mirror}")),
+    }
+}
+
 /// The SHA-256 the release's signed checksums give for `asset`, or why it must not be installed.
 fn signed_digest(repo: &str, tag: &str, asset: &str) -> Result<String, String> {
     crate::signed::digest_from(
@@ -1104,7 +1145,7 @@ fn signed_digest(repo: &str, tag: &str, asset: &str) -> Result<String, String> {
         tag,
         asset,
         &horizon_release_sign::trusted_keys(),
-        fetch_small,
+        fetch_release_file,
     )
 }
 
@@ -1229,7 +1270,7 @@ pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> 
                 &version,
                 asset,
                 &horizon_release_sign::trusted_keys(),
-                fetch_small,
+                fetch_release_file,
             )?
         }
         None if is_game_tag(tag) => signed_digest(REPO, tag, asset)?,
