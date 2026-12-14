@@ -497,11 +497,31 @@ pub fn serverbound(
             };
             renumbered(id, body)
         }
-        // 26.3 also states where the client was teleported to; 26.2 only the teleport's id.
+        // 26.3 also states where the client was teleported to; an older server takes only the teleport's
+        // id, and then (as every older client sends it) a position reply that says where the client now
+        // is: `ClientPacketListener.handleMovePlayer` sends move_player_pos_rot right after the
+        // acceptance. Servers that verify the client (bot filters, limbo checks) fail it without.
         (State::Play, sb::ACCEPT_TELEPORTATION) => {
             let mut r = Reader::new(payload);
+            let teleport = r.varint()?;
+            let position = [r.f64()?, r.f64()?, r.f64()?];
+            let (yaw, pitch) = (r.f32()?, r.f32()?);
+            if let Some(reply) = session
+                .version
+                .serverbound_id(State::Play, sb::MOVE_PLAYER_POS_ROT)
+            {
+                let mut w = Writer::new();
+                w.varint(reply);
+                for v in position {
+                    w.f64(v);
+                }
+                w.f32(yaw);
+                w.f32(pitch);
+                w.u8(0); // not on the ground, no collision
+                session.outgoing.lock().unwrap().push(w.data);
+            }
             let mut w = Writer::new();
-            w.varint(r.varint()?);
+            w.varint(teleport);
             renumbered(id, w.data)
         }
         // 26.3 inserted CHANGE_DESTROY_DIRECTION at 1; 26.2 has no such action.
@@ -2617,6 +2637,40 @@ pub(crate) mod client_layout_v1_21_1 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepting_a_teleport_tells_an_older_server_where_the_client_now_is() {
+        let session = Session::new(ServerVersion::V26_2);
+        let accept = packet_ids::play::serverbound::ACCEPT_TELEPORTATION;
+        let mut w = Writer::new();
+        w.varint(-413_540_237);
+        for v in [8.0_f64, 3018.0, 8.0] {
+            w.f64(v);
+        }
+        w.f32(90.0);
+        w.f32(-45.0);
+        let (_, body) = serverbound(&session, State::Play, accept, &w.data)
+            .unwrap()
+            .unwrap();
+        // The acceptance is only the id; the position follows as move_player_pos_rot.
+        assert_eq!(Reader::new(&body).varint().unwrap(), -413_540_237);
+        let queued = session.take_outgoing();
+        assert_eq!(queued.len(), 1);
+        let mut r = Reader::new(&queued[0]);
+        let mv = packet_ids::play::serverbound::MOVE_PLAYER_POS_ROT;
+        assert_eq!(
+            r.varint().unwrap(),
+            session.version.serverbound_id(State::Play, mv).unwrap()
+        );
+        assert_eq!(
+            [r.f64().unwrap(), r.f64().unwrap(), r.f64().unwrap()],
+            [8.0, 3018.0, 8.0]
+        );
+        assert_eq!(
+            (r.f32().unwrap(), r.f32().unwrap(), r.u8().unwrap()),
+            (90.0, -45.0, 0)
+        );
+    }
 
     #[test]
     fn a_1_21_11_unknown_entity_is_dropped_and_vanilla_entities_are_remapped() {
