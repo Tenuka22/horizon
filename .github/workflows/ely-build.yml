@@ -1,7 +1,7 @@
 name: ely build
 # Tenuka22's Ely.by compatible game builds, listed in the launcher beside Horizon's own builds (Versions page,
 # "Ely.by compatible builds"). The game is this repository's: it signs in with Ely.by accounts, shows their name and
-# skin online and accepts Ely.by's skin files. Windows x64 only for now (Linux and macOS are on hold).
+# skin online and accepts Ely.by's skin files. Windows x64 and Linux x86_64 (macOS is on hold).
 #
 # It builds the official game (horizon-official, the program players know as horizon-client), packages it as
 # horizon-windows-x64.zip, signs the checksums with this repository's key (the `release` environment's
@@ -58,10 +58,27 @@ jobs:
 
   build:
     needs: decide
-    runs-on: windows-latest
+    name: build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            exe: .exe
+            dir: horizon-windows-x64
+            asset: horizon-windows-x64.zip
+            rustflags: -C target-feature=+crt-static
+          - name: linux
+            os: ubuntu-22.04
+            exe: ""
+            dir: horizon-linux-x86_64
+            asset: horizon-linux-x86_64.tar.gz
+            rustflags: ""
     env:
-      RUSTFLAGS: -C target-feature=+crt-static
+      RUSTFLAGS: ${{ matrix.rustflags }}
       HORIZON_VERSION: ely-${{ needs.decide.outputs.date }}
       HORIZON_NIGHTLY: ${{ needs.decide.outputs.date }} ${{ needs.decide.outputs.short }}
       BIN: target/release
@@ -77,12 +94,16 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ely-windows
+          shared-key: ely-${{ matrix.name }}
+      - name: ALSA and udev headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
       - name: Build the official game, horizon-ctl, horizon-prepare and horizon-server
         run: cargo build --release --locked -p horizon-official --bin horizon-official -p horizon-client-lib --bin horizon-ctl -p horizon-prepare --bin horizon-prepare -p horizon-server --bin horizon-server
       - name: The official game is the game players get, under its name
-        run: cp -f "$BIN/horizon-official.exe" "$BIN/horizon-client.exe"
+        run: cp -f "$BIN/horizon-official${{ matrix.exe }}" "$BIN/horizon-client${{ matrix.exe }}"
       - name: Verify Windows executable architecture
+        if: runner.os == 'Windows'
         run: |
           python tools/check_pe_arch.py x64 "$BIN/horizon-client.exe" "$BIN/horizon-ctl.exe" \
             "$BIN/horizon-prepare.exe" "$BIN/horizon-server.exe"
@@ -96,15 +117,15 @@ jobs:
       - name: Package
         run: |
           set -euo pipefail
-          cargo run --locked -p xtask -- package "$BIN/horizon-client.exe" dist/horizon-windows-x64
-          python tools/ci/fetch_dxc.py dist/horizon-windows-x64
+          cargo run --locked -p xtask -- package "$BIN/horizon-client${{ matrix.exe }}" "dist/${{ matrix.dir }}"
+          if [[ "${{ matrix.name }}" == windows ]]; then python tools/ci/fetch_dxc.py "dist/${{ matrix.dir }}"; fi
           cd dist
-          7z a -tzip horizon-windows-x64.zip horizon-windows-x64 > /dev/null
-          ls -l horizon-windows-x64.zip
+          if [[ "${{ matrix.asset }}" == *.zip ]]; then 7z a -tzip "${{ matrix.asset }}" "${{ matrix.dir }}" > /dev/null; else tar czf "${{ matrix.asset }}" "${{ matrix.dir }}"; fi
+          ls -l "${{ matrix.asset }}"
       - uses: actions/upload-artifact@v7
         with:
-          name: horizon-windows-x64.zip
-          path: dist/horizon-windows-x64.zip
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
           if-no-files-found: error
           retention-days: 3
 
@@ -123,14 +144,15 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: dist
-          name: horizon-windows-x64.zip
+          pattern: horizon-*
+          merge-multiple: true
       - name: Sign the checksums (SHA256SUMS, SHA256SUMS.sig)
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
           RELEASE_SIGNING_KEY_NEXT: ${{ secrets.RELEASE_SIGNING_KEY_NEXT }}
           EPHEMERAL: ${{ needs.decide.outputs.dry_run == 'true' && 'yes' || '' }}
           TAG: ${{ needs.decide.outputs.tag }}
-        run: bash tools/ci/sign_release.sh "$TAG" dist/horizon-windows-x64.zip
+        run: bash tools/ci/sign_release.sh "$TAG" dist/horizon-windows-x64.zip dist/horizon-linux-x86_64.tar.gz
       - uses: actions/upload-artifact@v7
         with:
           name: signature
@@ -160,4 +182,4 @@ jobs:
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "Ely.by build $DATE · $SHORT" \
             --notes "Ely.by compatible game build (Windows x64): Ely.by accounts' name and skin online. Installed from the launcher's Versions page." \
-            dist/horizon-windows-x64.zip dist/SHA256SUMS dist/SHA256SUMS.sig
+            dist/horizon-windows-x64.zip dist/horizon-linux-x86_64.tar.gz dist/SHA256SUMS dist/SHA256SUMS.sig

@@ -5373,9 +5373,9 @@ mod tests {
                 named == 2 || (optional && named > 2),
                 "nightly-build.yml must sign and publish {game} ({os} {arch})"
             );
-            // Linux and macOS launcher builds are on hold (launcher.yml's matrix lists Windows only).
+            // macOS launcher builds are on hold (launcher.yml's matrix lists Windows and Linux).
             assert!(
-                os != "windows" || launcher.contains(&format!("asset: {launcher_asset}")),
+                os == "macos" || launcher.contains(&format!("asset: {launcher_asset}")),
                 "launcher.yml builds no {launcher_asset}"
             );
         }

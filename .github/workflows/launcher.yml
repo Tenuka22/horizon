@@ -111,7 +111,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Linux and macOS builds are on hold (their entries were removed from here for now).
+          - name: linux
+            os: ubuntu-22.04
+            asset: horizon-launcher-linux-x86_64.tar.gz
+            binary: horizon-launcher
+          # macOS builds are on hold (their entries were removed from here for now).
           - name: windows
             os: windows-latest
             asset: horizon-launcher-windows-x64.zip
